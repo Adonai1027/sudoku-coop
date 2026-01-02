@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Sudoku Duo V6</title>
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; background: #121212; color: #eee; margin: 0; padding: 10px; display: flex; flex-direction: column; align-items: center; user-select: none; touch-action: manipulation; }
+    
+    .pantalla { display: none; width: 100%; max-width: 400px; text-align: center; }
+    .activa { display: block; animation: fadeIn 0.4s; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+    button { cursor: pointer; border: none; border-radius: 8px; font-weight: bold; }
+    button:active { transform: scale(0.96); }
+    .btn-main { padding: 12px; background: #007bff; color: white; width: 80%; margin: 10px 0; font-size: 1rem; }
+    input, select { padding: 12px; margin: 10px 0; width: 80%; border-radius: 8px; border: none; background: #333; color: white; text-align: center; font-size: 1rem; }
+
+    /* HUD */
+    .panel-info { background: #1e1e1e; border-radius: 10px; padding: 10px; width: 100%; box-sizing: border-box; margin-bottom: 15px; border: 1px solid #333; display: flex; flex-direction: column; gap: 5px; }
+    .fila-jugadores { display: flex; justify-content: space-around; width: 100%; }
+    .jugador-tag { font-size: 0.9rem; display: flex; align-items: center; gap: 5px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; }
+    .fila-datos { display: flex; justify-content: space-between; border-top: 1px solid #333; padding-top: 5px; margin-top: 5px; font-size: 0.9rem; color: #aaa; }
+    .dato-error { color: #ff4444; font-weight: bold; }
+    .dato-tiempo { color: #fff; font-family: monospace; font-size: 1.1rem; }
+
+    /* TABLERO */
+    /* TABLERO MEJORADO */
+    #tablero { 
+        display: grid; 
+        grid-template-columns: repeat(9, 1fr); 
+        gap: 0; 
+        background: #444; 
+        border: 3px solid #666; 
+        width: 100%; 
+        aspect-ratio: 1; 
+        margin-bottom: 15px; 
+        
+        /* CORRECCIÓN VISUAL: */
+        padding: 2px; /* Espacio entre el borde grueso externo y las celdas */
+        box-sizing: content-box; /* Asegura que el padding no comprima las celdas */
+    }
+    .celda { 
+        background: #fff; color: #333; display: flex; align-items: center; justify-content: center; 
+        font-size: 1.5rem; position: relative; cursor: pointer; 
+        border: 1px solid #ccc; box-sizing: border-box; 
+    }
+    
+    /* BORDES 3x3 */
+    .celda:nth-child(3n) { border-right: 3px solid #444; }
+    .celda:nth-child(9n) { border-right: none; }
+    .celda:nth-child(n+19):nth-child(-n+27),
+    .celda:nth-child(n+46):nth-child(-n+54) { border-bottom: 3px solid #444; }
+
+    /* ESTADOS VISUALES */
+    .celda.fija { background: #e0e0e0; color: #000; font-weight: 900; }
+    
+    /* Crosshair (Fila/Columna/Caja) */
+    .celda.relacionada { background: #e3f2fd; } 
+    
+    .celda.seleccionada { background: #bbdefb !important; }
+    .celda.igual { background: #b9f6ca !important; }
+
+    /* COLORES DE TEXTO */
+    .texto-correcto { color: #0044cc; font-weight: bold; } /* Azul oscurito */
+    .texto-error { color: #d32f2f; font-weight: bold; } /* Rojo */
+
+    .celda.rival { box-shadow: inset 0 0 0 2px var(--rival-color); border-color: transparent; z-index: 5; }
+
+    .grid-notas { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; height: 100%; pointer-events: none; }
+    .nota-item { font-size: 9px; color: #555; display: flex; align-items: center; justify-content: center; font-weight: bold; }
+
+    .controles { display: flex; gap: 10px; width: 100%; margin-bottom: 10px; }
+    .btn-tool { flex: 1; padding: 12px; background: #333; color: #aaa; border-radius: 8px; }
+    .btn-tool.activo { background: #007bff; color: white; }
+
+    #teclado { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 100%; }
+    .tecla { padding: 12px 0; background: #444; color: white; font-size: 1.4rem; border-radius: 6px; }
+    .tecla.oculta { opacity: 0.1; pointer-events: none; }
+    .tecla.bloqueada { opacity: 0.5; background: #222; pointer-events: none; } /* Si celda está fija */
+
+    .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: none; align-items: center; justify-content: center; flex-direction: column; z-index: 100; }
+</style>
+</head>
+<body>
+
+  <div id="pantalla-login" class="pantalla activa">
+    <h2>Sudoku Duo V6</h2>
+    <input type="text" id="inputNombre" placeholder="Tu Nombre">
+    <button class="btn-main" onclick="registrar()">Entrar</button>
+  </div>
+
+  <div id="pantalla-lobby" class="pantalla">
+    <h3>Sala de Espera</h3>
+    <div id="lobby-lista" style="color:#aaa; margin-bottom:20px;"></div>
+    <div id="admin-controls" style="display:none">
+      <select id="dif-select">
+        <option value="facil">Fácil</option>
+        <option value="medio" selected>Medio</option>
+        <option value="dificil">Difícil</option>
+        <option value="extremo">Extremo</option>
+      </select>
+      <button class="btn-main" onclick="crearSala()">Generar Código</button>
+      <div id="codigo-display" style="font-size:2.5rem; color:#007bff; letter-spacing:5px;"></div>
+      <p style="color:#666; font-size:0.8rem">El juego iniciará cuando el otro entre.</p>
+    </div>
+    <div id="guest-controls" style="display:none">
+      <input type="number" id="inputCodigo" placeholder="Código de Sala">
+      <button class="btn-main" onclick="unirseSala()">Unirse</button>
+    </div>
+  </div>
+
+  <div id="pantalla-juego" class="pantalla">
+    <div class="panel-info">
+        <div class="fila-jugadores" id="hud-jugadores"></div>
+        <div class="fila-datos">
+            <span id="label-dif">--</span>
+            <span class="dato-tiempo" id="timer">00:00</span>
+            <span class="dato-error">Errores: <span id="txt-errores">0</span>/3</span>
+        </div>
+    </div>
+    <div id="tablero"></div>
+    <div class="controles">
+        <button id="btn-borrar" class="btn-tool" onclick="usarHerramienta('borrar')">🧹 Borrar</button>
+        <button id="btn-notas" class="btn-tool" onclick="usarHerramienta('notas')">✏️ Notas</button>
+    </div>
+    <div id="teclado"></div>
+  </div>
+
+  <div id="modal-fin" class="modal">
+    <h2 id="titulo-fin" style="font-size:3rem; margin:0"></h2>
+    <p style="color:#aaa">Tiempo Total: <span id="tiempo-fin"></span></p>
+    <button class="btn-main" onclick="reiniciar(false)">Jugar de Nuevo</button>
+    <button class="btn-main" style="background:#444" onclick="reiniciar(true)">Salir al Menú</button>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let misDatos = { nombre: '', color: '' };
+    let modoNotas = false, modoBorrar = false;
+    let celdaSeleccionada = null;
+    let tableroLocal = [], intervalo = null;
+
+    const qs = (s) => document.querySelector(s);
+    const qsa = (s) => document.querySelectorAll(s);
+    const ir = (id) => {
+        qsa('.pantalla').forEach(p => p.classList.remove('activa'));
+        qs('#'+id).classList.add('activa');
+    };
+
+    function registrar() {
+        const n = qs('#inputNombre').value;
+        if(n) { misDatos.nombre = n; socket.emit('registrar_jugador', n); }
+    }
+    
+    socket.on('registro_exitoso', ({esAdmin, jugadores}) => {
+        ir('pantalla-lobby');
+        qs('#admin-controls').style.display = esAdmin ? 'block' : 'none';
+        qs('#guest-controls').style.display = esAdmin ? 'none' : 'block';
+        actualizarListaLobby(jugadores);
+    });
+
+    socket.on('actualizar_info_juego', ({jugadores, errores}) => {
+        actualizarListaLobby(jugadores);
+        renderHUD(jugadores, errores);
+    });
+
+    function actualizarListaLobby(jugadores) {
+        qs('#lobby-lista').innerHTML = jugadores.map(j => 
+            `<div>${j.nombre} ${j.online?'🟢':'🔴'}</div>`
+        ).join('');
+    }
+
+    function crearSala() { socket.emit('crear_sala', qs('#dif-select').value); }
+    socket.on('sala_creada', c => qs('#codigo-display').textContent = c);
+    function unirseSala() { socket.emit('unirse_sala', qs('#inputCodigo').value); }
+    socket.on('volver_lobby', () => location.reload());
+
+    socket.on('iniciar_juego', ({ tablero, dificultad, tiempoTranscurrido }) => {
+        ir('pantalla-juego');
+        qs('#modal-fin').style.display = 'none';
+        qs('#label-dif').textContent = dificultad.charAt(0).toUpperCase() + dificultad.slice(1);
+        tableroLocal = tablero;
+        renderTablero();
+        generarTeclado();
+        iniciarTimer(tiempoTranscurrido);
+    });
+
+    function renderHUD(jugadores, errores) {
+        qs('#hud-jugadores').innerHTML = jugadores.map(j => {
+            const estado = j.online ? '#51ff00' : '#ff3333';
+            if(j.nombre === misDatos.nombre) misDatos.color = j.color;
+            return `<div class="jugador-tag" style="color:${j.color}"><div class="dot" style="background:${estado}"></div>${j.nombre}</div>`;
+        }).join('');
+        qs('#txt-errores').textContent = errores;
+        qs('.dato-error').style.color = errores > 0 ? '#ff4444' : '#aaa';
+    }
+
+    function renderTablero() {
+        const grid = qs('#tablero');
+        grid.innerHTML = '';
+        tableroLocal.forEach((celda, i) => {
+            const div = document.createElement('div');
+            div.className = 'celda';
+            div.dataset.index = i;
+            if(celda.esFijo) div.classList.add('fija');
+            actualizarCeldaDOM(div, celda);
+            div.onclick = () => { seleccionar(i); socket.emit('seleccionar_celda', i); };
+            grid.appendChild(div);
+        });
+    }
+
+    function actualizarCeldaDOM(div, celda) {
+        div.innerHTML = '';
+        // Limpiamos clases de estado
+        div.classList.remove('texto-correcto', 'texto-error');
+        
+        if(celda.valor !== '.') {
+            div.textContent = celda.valor;
+            if(celda.estado === 'correcto') div.classList.add('texto-correcto');
+            if(celda.estado === 'error') div.classList.add('texto-error');
+        } else {
+            const notaGrid = document.createElement('div');
+            notaGrid.className = 'grid-notas';
+            [1,2,3,4,5,6,7,8,9].forEach(n => {
+                const s = document.createElement('span');
+                s.className = 'nota-item';
+                if(celda.notas.includes(n)) s.textContent = n;
+                notaGrid.appendChild(s);
+            });
+            div.appendChild(notaGrid);
+        }
+    }
+
+    function seleccionar(index) {
+        celdaSeleccionada = index;
+        const celdas = qsa('.celda');
+        celdas.forEach(c => c.classList.remove('seleccionada', 'igual', 'relacionada'));
+        
+        const miCelda = celdas[index];
+        miCelda.classList.add('seleccionada');
+        
+        // --- LOGICA DE CROSSHAIR (Resaltado Local) ---
+        const row = Math.floor(index / 9);
+        const col = index % 9;
+        const boxRow = Math.floor(row / 3);
+        const boxCol = Math.floor(col / 3);
+
+        celdas.forEach((c, i) => {
+            const r = Math.floor(i / 9);
+            const cl = i % 9;
+            const br = Math.floor(r / 3);
+            const bcl = Math.floor(cl / 3);
+            
+            // Si está en misma fila, columna o caja 3x3, pero NO es la seleccionada
+            if (i !== index && (r === row || cl === col || (br === boxRow && bcl === boxCol))) {
+                c.classList.add('relacionada');
+            }
+            
+            // Si tiene el mismo valor
+            if (tableroLocal[index].valor !== '.' && tableroLocal[index].valor === c.textContent) {
+                 c.classList.add('igual');
+            }
+        });
+
+        actualizarEstadoTeclado();
+    }
+
+    function actualizarEstadoTeclado() {
+        if(celdaSeleccionada === null) return;
+        const celda = tableroLocal[celdaSeleccionada];
+        // Bloquear teclado si la celda es fija o correcta
+        const bloqueado = (celda.estado === 'fijo' || celda.estado === 'correcto');
+        qsa('.tecla').forEach(t => {
+            if(bloqueado) t.classList.add('bloqueada');
+            else t.classList.remove('bloqueada');
+        });
+    }
+
+    socket.on('rival_selecciono', ({ indice, color }) => {
+        qsa('.celda').forEach(c => {
+            c.classList.remove('rival');
+            c.style.removeProperty('--rival-color');
+        });
+        const celda = qsa('.celda')[indice];
+        celda.classList.add('rival');
+        celda.style.setProperty('--rival-color', color);
+    });
+
+    function usarHerramienta(tipo) {
+        if(tipo === 'notas') {
+            modoNotas = !modoNotas; modoBorrar = false;
+            qs('#btn-notas').classList.toggle('activo', modoNotas);
+            qs('#btn-borrar').classList.remove('activo');
+        }
+        if(tipo === 'borrar') {
+            modoBorrar = !modoBorrar; modoNotas = false;
+            qs('#btn-borrar').classList.toggle('activo', modoBorrar);
+            qs('#btn-notas').classList.remove('activo');
+            if(modoBorrar && celdaSeleccionada !== null) enviarMovimiento('.');
+        }
+    }
+
+    function generarTeclado() {
+        const kbd = qs('#teclado');
+        kbd.innerHTML = '';
+        for(let i=1; i<=9; i++) {
+            const b = document.createElement('button');
+            b.className = 'tecla';
+            b.textContent = i;
+            b.onclick = () => enviarMovimiento(i);
+            b.dataset.num = i;
+            kbd.appendChild(b);
+        }
+        actualizarTeclasOcultas();
+    }
+
+    function enviarMovimiento(val) {
+        if(celdaSeleccionada === null) return;
+        socket.emit('movimiento_cliente', { indice: celdaSeleccionada, numero: val, esNota: modoNotas });
+        if(val === '.' && modoBorrar) usarHerramienta('borrar'); 
+    }
+
+    socket.on('actualizar_casilla', ({indice, celda}) => {
+        tableroLocal[indice] = celda;
+        const div = qsa('.celda')[indice];
+        actualizarCeldaDOM(div, celda);
+        actualizarTeclasOcultas();
+        if(celdaSeleccionada === indice) {
+            seleccionar(indice); // Refresca resaltados
+        }
+    });
+
+    function actualizarTeclasOcultas() {
+        const conteo = {};
+        // Solo contamos números firmes (correctos o fijos) para ocultar tecla
+        tableroLocal.forEach(c => { 
+            if(c.valor !== '.' && (c.estado === 'fijo' || c.estado === 'correcto')) 
+                conteo[c.valor] = (conteo[c.valor]||0)+1; 
+        });
+        qsa('.tecla').forEach(b => {
+            if(conteo[b.dataset.num] >= 9) b.classList.add('oculta');
+            else b.classList.remove('oculta');
+        });
+    }
+
+    socket.on('game_over', ({gano}) => {
+        clearInterval(intervalo);
+        qs('#modal-fin').style.display = 'flex';
+        qs('#tiempo-fin').textContent = qs('#timer').textContent;
+        const t = qs('#titulo-fin');
+        t.textContent = gano ? '¡VICTORIA!' : 'DERROTA';
+        t.style.color = gano ? '#51ff00' : '#ff4444';
+    });
+
+    function reiniciar(salir) { socket.emit('reiniciar_partida', { cambiarDificultad: salir }); }
+
+    function iniciarTimer(offset) {
+        if(intervalo) clearInterval(intervalo);
+        const inicio = Date.now() - offset;
+        intervalo = setInterval(() => {
+            const diff = Math.floor((Date.now() - inicio)/1000);
+            const m = Math.floor(diff/60).toString().padStart(2,'0');
+            const s = (diff%60).toString().padStart(2,'0');
+            qs('#timer').textContent = `${m}:${s}`;
+        }, 1000);
+    }
+  </script>
+</body>
+</html>
